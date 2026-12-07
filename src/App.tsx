@@ -27,7 +27,16 @@ import {
   ZoomIn,
   HelpCircle,
   Upload,
-  RefreshCw
+  RefreshCw,
+  User as UserIcon,
+  LogOut,
+  LogIn,
+  Settings,
+  Shield,
+  Home,
+  Lock,
+  Mail,
+  UserPlus
 } from "lucide-react";
 
 interface WarrantyItem {
@@ -45,67 +54,69 @@ interface WarrantyItem {
   billPhoto?: string;
 }
 
+interface UserProfile {
+  name: string;
+  email: string;
+  avatar: string;
+}
+
 const ROOMS = ["All Rooms", "Kitchen", "Living Room", "Garage", "Office", "Laundry", "Other"];
 
-const INITIAL_ITEMS: WarrantyItem[] = [
-  {
-    id: "sample-1",
-    itemName: "Countertop Water Purifier",
-    brand: "AquaPure",
-    modelNumber: "AP-500 Pro",
-    serialNumber: "AP998234-2024",
-    purchaseDate: new Date(Date.now() - 330 * 24 * 60 * 60 * 1000).toISOString().split("T")[0], // ~11 months ago
-    warrantyMonths: 12,
-    room: "Kitchen",
-    replacementPart: "Mineral Cartridge MC-2 (Replace every 6 mo)",
-    notes: "Purchased from Home Depot with 1-year manufacturer warranty. Register on aquapure.com for extension.",
-    productPhoto: "https://images.unsplash.com/photo-1585435557343-3b092031a831?auto=format&fit=crop&w=600&q=80",
-    billPhoto: "https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?auto=format&fit=crop&w=600&q=80"
-  },
-  {
-    id: "sample-2",
-    itemName: "Smart Inverter Microwave",
-    brand: "Panasonic",
-    modelNumber: "NN-SN968S",
-    serialNumber: "PS883719-99",
-    purchaseDate: new Date(Date.now() - 120 * 24 * 60 * 60 * 1000).toISOString().split("T")[0], // ~4 months ago
-    warrantyMonths: 36,
-    room: "Kitchen",
-    replacementPart: "Glass Tray 16.5-inch & Roller Ring",
-    notes: "3-year magnetron warranty included. Keep receipt safe.",
-    productPhoto: "https://images.unsplash.com/photo-1585659722983-380f55f2d299?auto=format&fit=crop&w=600&q=80"
-  },
-  {
-    id: "sample-3",
-    itemName: "Cordless Stick Vacuum",
-    brand: "Dyson",
-    modelNumber: "V15 Detect",
-    serialNumber: "DY449012-V15",
-    purchaseDate: new Date(Date.now() - 780 * 24 * 60 * 60 * 1000).toISOString().split("T")[0], // ~26 months ago
-    warrantyMonths: 24,
-    room: "Garage",
-    replacementPart: "Washable HEPA Filter & Fluffy Optic Roller",
-    notes: "2-year limited warranty has expired. Battery replacement kit available on Dyson store.",
-    productPhoto: "https://images.unsplash.com/photo-1558317374-067fb5f30001?auto=format&fit=crop&w=600&q=80"
-  }
-];
-
 export default function App() {
-  const [items, setItems] = useState<WarrantyItem[]>(() => {
-    const saved = localStorage.getItem("warranty_vault_items");
+  // Auth state
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(() => {
+    const saved = localStorage.getItem("warranty_vault_current_user");
     if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch (e) {
-        console.error(e);
-      }
+      try { return JSON.parse(saved); } catch (e) { }
     }
-    return INITIAL_ITEMS;
+    return null; // Start logged out so new users see the clean Auth screen
   });
 
+  // Auth screen mode ("signin" | "signup")
+  const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
+  const [emailInput, setEmailInput] = useState("");
+  const [passwordInput, setPasswordInput] = useState("");
+  const [nameInput, setNameInput] = useState("");
+
   useEffect(() => {
-    localStorage.setItem("warranty_vault_items", JSON.stringify(items));
-  }, [items]);
+    if (currentUser) {
+      localStorage.setItem("warranty_vault_current_user", JSON.stringify(currentUser));
+    } else {
+      localStorage.removeItem("warranty_vault_current_user");
+    }
+  }, [currentUser]);
+
+  // Per-user item storage key
+  const itemsStorageKey = currentUser ? `warranty_vault_items_${currentUser.email}` : "warranty_vault_items_guest";
+
+  const [items, setItems] = useState<WarrantyItem[]>(() => {
+    if (!currentUser) return [];
+    const saved = localStorage.getItem(`warranty_vault_items_${currentUser.email}`);
+    if (saved) {
+      try { return JSON.parse(saved); } catch (e) { }
+    }
+    return []; // Empty state for new accounts!
+  });
+
+  // Whenever user changes, reload their items
+  useEffect(() => {
+    if (currentUser) {
+      const saved = localStorage.getItem(`warranty_vault_items_${currentUser.email}`);
+      if (saved) {
+        try { setItems(JSON.parse(saved)); } catch (e) { setItems([]); }
+      } else {
+        setItems([]);
+      }
+    } else {
+      setItems([]);
+    }
+  }, [currentUser]);
+
+  useEffect(() => {
+    if (currentUser) {
+      localStorage.setItem(`warranty_vault_items_${currentUser.email}`, JSON.stringify(items));
+    }
+  }, [items, currentUser]);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedRoom, setSelectedRoom] = useState("All Rooms");
@@ -182,11 +193,16 @@ export default function App() {
 
   // Handle AI Auto-Fill
   const handleAiScan = async (productPhotoBase64?: string, billPhotoBase64?: string) => {
+    const pPhoto = productPhotoBase64 || editingItem?.productPhoto;
+    const bPhoto = billPhotoBase64 || editingItem?.billPhoto;
+
+    if (!pPhoto && !bPhoto) {
+      alert("Please upload a product photo or receipt/bill photo first before running AI Scan.");
+      return;
+    }
+
     setIsAiScanning(true);
     try {
-      const pPhoto = productPhotoBase64 || editingItem?.productPhoto;
-      const bPhoto = billPhotoBase64 || editingItem?.billPhoto;
-
       const res = await fetch("/api/ai/extract-warranty", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -225,13 +241,15 @@ export default function App() {
     const reader = new FileReader();
     reader.onload = (event) => {
       const base64 = event.target?.result as string;
-      setEditingItem((prev) => ({ ...prev, [field]: base64 }));
-      // If we have at least one photo, trigger AI scan automatically or give option
-      if (field === "productPhoto" && !editingItem?.billPhoto) {
-        handleAiScan(base64, editingItem?.billPhoto);
-      } else if (field === "billPhoto") {
-        handleAiScan(editingItem?.productPhoto, base64);
-      }
+      const updated = {
+        ...editingItem,
+        [field]: base64,
+      };
+      setEditingItem(updated);
+      
+      const pPhoto = field === "productPhoto" ? base64 : updated.productPhoto;
+      const bPhoto = field === "billPhoto" ? base64 : updated.billPhoto;
+      handleAiScan(pPhoto, bPhoto);
     };
     reader.readAsDataURL(file);
   };
@@ -306,6 +324,131 @@ export default function App() {
     }
   };
 
+  // If not signed in, show clean Sign In / Sign Up Screen
+  if (!currentUser) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-950 flex items-center justify-center p-4">
+        <div className="bg-white rounded-3xl max-w-md w-full p-8 shadow-2xl border border-slate-200">
+          <div className="text-center mb-8">
+            <div className="w-16 h-16 bg-amber-500/10 text-amber-500 rounded-2xl flex items-center justify-center text-3xl mx-auto mb-4 shadow-inner">
+              🛡️
+            </div>
+            <h1 className="text-2xl font-bold text-slate-900">Warranty & Manual Vault</h1>
+            <p className="text-xs text-slate-500 mt-1">Track your household appliances, electronics, and receipts securely.</p>
+          </div>
+
+          {/* Mode Switcher Tabs */}
+          <div className="grid grid-cols-2 bg-slate-100 p-1 rounded-2xl mb-6">
+            <button
+              onClick={() => setAuthMode("signin")}
+              className={`py-2 text-xs font-semibold rounded-xl transition-colors cursor-pointer ${
+                authMode === "signin" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              Sign In
+            </button>
+            <button
+              onClick={() => setAuthMode("signup")}
+              className={`py-2 text-xs font-semibold rounded-xl transition-colors cursor-pointer ${
+                authMode === "signup" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              Create Account
+            </button>
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!emailInput || !passwordInput) {
+                alert("Please enter both email and password.");
+                return;
+              }
+              const name = nameInput || emailInput.split("@")[0];
+              setCurrentUser({
+                name: name.charAt(0).toUpperCase() + name.slice(1),
+                email: emailInput,
+                avatar: `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(emailInput)}`
+              });
+            }}
+            className="space-y-4"
+          >
+            {authMode === "signup" && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
+                <input
+                  type="text"
+                  placeholder="Alex Morgan"
+                  value={nameInput}
+                  onChange={(e) => setNameInput(e.target.value)}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900"
+                />
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Email Address</label>
+              <div className="relative">
+                <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                <input
+                  type="email"
+                  required
+                  placeholder="you@example.com"
+                  value={emailInput}
+                  onChange={(e) => setEmailInput(e.target.value)}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-3.5 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Password</label>
+              <div className="relative">
+                <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                <input
+                  type="password"
+                  required
+                  placeholder="••••••••"
+                  value={passwordInput}
+                  onChange={(e) => setPasswordInput(e.target.value)}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-3.5 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              className="w-full bg-slate-900 hover:bg-slate-800 text-white py-3.5 rounded-xl font-semibold text-sm transition-colors cursor-pointer shadow-lg shadow-slate-900/10 mt-2"
+            >
+              {authMode === "signin" ? "Sign In to Vault" : "Create My Vault Account"}
+            </button>
+          </form>
+
+          <div className="relative flex py-4 items-center">
+            <div className="flex-grow border-t border-slate-200"></div>
+            <span className="flex-shrink mx-4 text-xs text-slate-400 uppercase tracking-wider">or</span>
+            <div className="flex-grow border-t border-slate-200"></div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setCurrentUser({
+                name: "Demo User",
+                email: "demo.user@warrantyvault.app",
+                avatar: "https://api.dicebear.com/7.x/avataaars/svg?seed=DemoUser"
+              });
+            }}
+            className="w-full bg-slate-100 hover:bg-slate-200 text-slate-800 py-3 rounded-xl font-semibold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
+          >
+            <Sparkles className="w-4 h-4 text-amber-600" />
+            <span>Quick Demo Sign-In</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 font-sans pb-24">
       {/* Top Header */}
@@ -316,7 +459,7 @@ export default function App() {
           </div>
           <div>
             <h1 className="text-lg font-bold tracking-tight text-slate-900">Warranty & Manual Vault</h1>
-            <p className="text-xs text-slate-500 hidden sm:block">Track appliances, warranties, manuals & receipts effortlessly</p>
+            <p className="text-xs text-slate-500 hidden sm:block">Signed in as {currentUser.email}</p>
           </div>
         </div>
 
@@ -335,6 +478,26 @@ export default function App() {
             <Plus className="w-4 h-4" />
             <span>Add Item</span>
           </button>
+
+          {/* User Profile & Sign Out */}
+          <div className="flex items-center gap-2 bg-slate-100 pl-2 pr-3 py-1.5 rounded-2xl">
+            <img
+              src={currentUser.avatar}
+              alt={currentUser.name}
+              className="w-7 h-7 rounded-xl object-cover bg-amber-100"
+              referrerPolicy="no-referrer"
+            />
+            <span className="text-xs font-semibold text-slate-800 hidden md:inline truncate max-w-[100px]">
+              {currentUser.name}
+            </span>
+            <button
+              onClick={() => setCurrentUser(null)}
+              className="ml-1 p-1.5 hover:bg-slate-200 text-slate-600 hover:text-rose-600 rounded-xl transition-colors cursor-pointer"
+              title="Sign Out"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       </header>
 
@@ -453,11 +616,11 @@ export default function App() {
             <div className="w-16 h-16 bg-slate-100 rounded-2xl flex items-center justify-center mx-auto mb-4 text-3xl">
               📦
             </div>
-            <h3 className="text-lg font-bold text-slate-900 mb-1">No items found</h3>
+            <h3 className="text-lg font-bold text-slate-900 mb-1">No items yet</h3>
             <p className="text-sm text-slate-500 mb-6">
               {searchQuery || selectedRoom !== "All Rooms"
-                ? "Try adjusting your search query or room filter."
-                : "Get started by adding your first appliance, tool, or electronic device."}
+                ? "No items match your current filter."
+                : "Click + Add Item to track your first appliance, tool, or electronic device."}
             </p>
             <button
               onClick={() => {
@@ -471,7 +634,7 @@ export default function App() {
               className="bg-slate-900 text-white px-5 py-2.5 rounded-xl font-medium text-sm hover:bg-slate-800 transition-colors inline-flex items-center gap-2 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              <span>Add Your First Item</span>
+              <span>Add Item</span>
             </button>
           </div>
         ) : (
@@ -514,12 +677,10 @@ export default function App() {
                       </div>
                     )}
 
-                    {/* Room Tag pill badge on top left */}
                     <div className="absolute top-3 left-3 bg-black/60 backdrop-blur-md text-white text-xs px-3 py-1 rounded-full font-medium">
                       {item.room}
                     </div>
 
-                    {/* Bill Receipt Indicator on top right */}
                     {item.billPhoto && (
                       <div className="absolute top-3 right-3 bg-white/90 backdrop-blur-md text-slate-800 p-1.5 rounded-full shadow-sm" title="Receipt Attached">
                         <FileText className="w-4 h-4 text-slate-700" />
@@ -537,7 +698,6 @@ export default function App() {
                         {item.itemName}
                       </h3>
 
-                      {/* Unboxed Metadata separator */}
                       <div className="text-xs text-slate-500 flex items-center gap-2 mb-4">
                         <span>Purchased {item.purchaseDate}</span>
                         <span aria-hidden="true">·</span>
